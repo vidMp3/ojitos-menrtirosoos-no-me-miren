@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { HorrorShader } from './horror-shader.js';
 
 // ───────────────────────── Utilidades ─────────────────────────
 const TAU = Math.PI * 2;
@@ -347,9 +352,25 @@ window.addEventListener('click', () => {
   for (const eye of eyes) eye.blinkStart = clock + Math.random() * 0.15;
 });
 
+// ───────────────────────── Postproceso (filtro de terror) ─────────────────────────
+// Escena → tono/color (OutputPass) → filtro VHS/película (horror-shader.js) → pantalla
+const composerTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, composerTarget);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new OutputPass());
+const horrorPass = new ShaderPass(HorrorShader);
+horrorPass.uniforms.uRes.value = new THREE.Vector2(window.innerWidth, window.innerHeight);
+composer.addPass(horrorPass);
+composer.setPixelRatio(dpr);
+composer.setSize(window.innerWidth, window.innerHeight);
+
+let glitch = 0;
+
 window.addEventListener('resize', () => {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  horrorPass.uniforms.uRes.value.set(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   layoutEyes();
@@ -373,7 +394,7 @@ function blinkValue(eye) {
 let last = performance.now();
 
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const dt = clamp((now - last) / 1000, 0, 0.05); // nunca negativo (rompe la animación)
   last = now;
   clock += dt;
 
@@ -491,7 +512,14 @@ function frame(now) {
     eye.lowerLid.rotation.x = down;
   }
 
-  renderer.render(scene, camera);
+  // Fallas aleatorias de vez en cuando; constantes durante el frenesí
+  if (Math.random() < dt * 0.15) glitch = rand(0.35, 1);
+  glitch = damp(glitch, frenzy ? 0.7 : 0, frenzy ? 10 : 5, dt);
+  horrorPass.uniforms.uTime.value = clock;
+  horrorPass.uniforms.uFrenzy.value = frenzyAmt;
+  horrorPass.uniforms.uGlitch.value = glitch;
+
+  composer.render(dt);
   adaptQuality(dt);
   requestAnimationFrame(frame);
 }
@@ -511,6 +539,8 @@ function adaptQuality(dt) {
     dpr = next;
     renderer.setPixelRatio(dpr);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+    composer.setPixelRatio(dpr);
+    composer.setSize(window.innerWidth, window.innerHeight);
   }
 }
 

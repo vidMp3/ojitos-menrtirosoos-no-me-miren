@@ -23,48 +23,7 @@ html, body {
   cursor: crosshair;
 }
 
-/* Viñeta: oscurece los bordes para dar profundidad */
-.vignette {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(ellipse at center,
-    rgba(10, 10, 13, 0) 40%,
-    rgba(10, 10, 13, 0.55) 78%,
-    rgba(4, 4, 6, 0.95) 100%);
-}
-
-/* Destello rojo durante el frenesí */
-.flash {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.6s ease;
-  background: radial-gradient(ellipse at center,
-    rgba(120, 0, 0, 0) 35%,
-    rgba(120, 10, 10, 0.35) 85%,
-    rgba(70, 0, 0, 0.6) 100%);
-}
-body.frenzy .flash { opacity: 1; transition: opacity 0.08s ease; }
-
-/* Grano analógico */
-.grain {
-  position: fixed;
-  inset: -50%;
-  pointer-events: none;
-  opacity: 0.08;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  animation: grain 0.9s steps(5) infinite;
-}
-@keyframes grain {
-  0%   { transform: translate(0, 0); }
-  20%  { transform: translate(-3%, 2%); }
-  40%  { transform: translate(2%, -3%); }
-  60%  { transform: translate(-2%, -1%); }
-  80%  { transform: translate(3%, 3%); }
-  100% { transform: translate(0, 0); }
-}
+/* Viñeta, grano y destello rojo ahora están en js/horror-shader.js */
 
 .hint {
   position: fixed;
