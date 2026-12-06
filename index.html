@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Marea de Ojos · 3D</title>
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 
   <!-- El importmap tiene que ir dentro del HTML (no puede ser un archivo aparte) -->
   <script type="importmap">
@@ -15,16 +15,17 @@
       }
     }
   </script>
-  <script type="module" src="js/main.js?v=4"></script>
+  <script type="module" src="js/main.js?v=5"></script>
 </head>
 <body>
 
   <canvas id="scene"></canvas>
   <header class="title">
     <h1>OJITOS<br>MENTIROSOS</h1>
-    <p>no me miren así</p>
+    <p id="phrase">te estamos viendo</p>
   </header>
-  <div class="hint" id="hint">mueve el cursor · haz clic</div>
+  <button class="persona" id="persona" type="button">personalidad: CURIOSO · P</button>
+  <div class="hint" id="hint">mueve el cursor · haz clic · P cambia la personalidad</div>
   <div class="fallback" id="fallback">TU NAVEGADOR NO SOPORTA WEBGL</div>
 
 </body>

@@ -78,3 +78,22 @@ html, body {
   color: #b8343a;
 }
 body.frenzy .title h1 { color: #ff4a4a; transform: translateX(2px); }
+
+/* Botón de personalidad (también con la tecla P) */
+.persona {
+  position: fixed;
+  top: clamp(20px, 5vh, 48px);
+  right: clamp(20px, 5vw, 56px);
+  z-index: 3;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: #e8e2dc;
+  background: rgba(10, 10, 13, 0.6);
+  border: 1px solid #b8343a;
+  padding: 10px 14px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.persona:hover { background: #b8343a; color: #0a0a0d; }

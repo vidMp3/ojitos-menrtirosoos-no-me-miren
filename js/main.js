@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { HorrorShader } from './horror-shader.js?v=4';
+import { HorrorShader } from './horror-shader.js?v=5';
 
 // ───────────────────────── Utilidades ─────────────────────────
 const TAU = Math.PI * 2;
@@ -257,6 +257,10 @@ class Eye {
     this.scale = 0.8;
     this.yaw = 0;
     this.pitch = 0;
+    this.headYaw = 0;
+    this.headPitch = 0;
+    this.offX = 0;
+    this.offY = 0;
     this.dilation = 0.82;
     this.squint = 0;
     this.blinkStart = -10;
@@ -292,6 +296,7 @@ function buildEyes() {
       eye.sizeRand = 0.45 + Math.random() * 0.95;
 
       eye.group.rotation.set(rand(-0.15, 0.15), rand(-0.25, 0.25), THREE.MathUtils.degToRad(rand(-35, 35)));
+      eye.baseRot = eye.group.rotation.clone();
       eye.introDelay = 0.25 + Math.hypot(eye.nx, eye.ny) * 0.8 + Math.random() * 0.35;
 
       scene.add(eye.group);
@@ -349,6 +354,43 @@ window.addEventListener('pointermove', (e) => { setPointer(e); hideHintSoon(2500
 window.addEventListener('pointerdown', setPointer);
 document.documentElement.addEventListener('pointerleave', () => { pointerActive = false; });
 
+// ───────────────────────── Personalidades ─────────────────────────
+// El mismo personaje, otros números. Tímido = rangos negativos: aparta la mirada y se hace chiquito.
+const PERSONALITIES = [
+  {
+    name: 'CURIOSO', phrase: 'te estamos viendo',
+    gaze: 1,          // pupilas: hacia el cursor
+    head: 0.35,       // el ojo completo gira hacia el cursor
+    lean: 0.18,       // se acerca un poco al cursor
+    nearScale: 1.35, farScale: 0.72,  // crece cuando el cursor está cerca
+    nearSquint: 0
+  },
+  {
+    name: 'TÍMIDO', phrase: 'no me miren así',
+    gaze: -1,         // rango negativo: las pupilas se van al lado contrario
+    head: -0.45,      // el ojo completo se voltea
+    lean: -0.3,       // se aleja del cursor
+    nearScale: 0.6, farScale: 1.0,    // se encoge cuando el cursor se acerca
+    nearSquint: 0.55  // entrecierra los párpados de cerca
+  }
+];
+let personalityIndex = 0;
+let P = PERSONALITIES[0];
+
+const personaBtn = document.getElementById('persona');
+const phraseEl = document.getElementById('phrase');
+function togglePersonality() {
+  personalityIndex = (personalityIndex + 1) % PERSONALITIES.length;
+  P = PERSONALITIES[personalityIndex];
+  personaBtn.textContent = `personalidad: ${P.name} · P`;
+  phraseEl.textContent = P.phrase;
+  for (const eye of eyes) eye.blinkStart = clock + Math.random() * 0.2; // parpadean al cambiar
+}
+personaBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePersonality(); });
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'p' || e.key === 'P') togglePersonality();
+});
+
 window.addEventListener('click', () => {
   frenzyT = 1.5;
   document.body.classList.add('frenzy');
@@ -396,6 +438,12 @@ const MAX_PITCH = 0.5;    // ≈ 29°: vertical más corto, como un ojo real
 //   mouse      -1 … 1                     →  -rango … rango  (al revés: se siente como mover la cabeza)
 const Z_FAR = -4.5, Z_NEAR = 2;
 const PAR_FAR = 0.12, PAR_NEAR = 0.85;
+
+// Follow-through: cada parte llega a su tiempo (número más alto = llega antes).
+// damp() es la interpolación de clase (actual += (destino - actual) * cof) pero igual a cualquier fps.
+const PUPIL_COF = 14;  // 1º las pupilas
+const HEAD_COF = 5;    // 2º el ojo completo (la "cabeza")
+const BODY_COF = 2.2;  // 3º la posición (el "cuerpo": se acerca o se aleja)
 const BLINK_DUR = 0.18;
 
 function blinkValue(eye) {
@@ -443,12 +491,15 @@ function frame(now) {
   let hoveredZ = -Infinity;
   for (const eye of eyes) {
     // Extensión 1: parallax. La profundidad decide el rango; el mouse, cuánto de ese rango se usa
+    // + la personalidad lo acerca (curioso) o lo aleja (tímido) del cursor
     const range = map(eye.z, Z_FAR, Z_NEAR, PAR_FAR, PAR_NEAR);
-    eye.group.position.set(
-      eye.basePos.x + map(pointer.x, -1, 1, range, -range),
-      eye.basePos.y + map(pointer.y, -1, 1, range * 0.6, -range * 0.6),
-      eye.basePos.z
-    );
+    const cx = clamp((pointer.x - eye.sx) * aspect, -GAZE_REACH, GAZE_REACH);
+    const cy = clamp(pointer.y - eye.sy, -GAZE_REACH, GAZE_REACH);
+    const targetOffX = map(pointer.x, -1, 1, range, -range) + map(cx, -GAZE_REACH, GAZE_REACH, -P.lean, P.lean);
+    const targetOffY = map(pointer.y, -1, 1, range * 0.6, -range * 0.6) + map(cy, -GAZE_REACH, GAZE_REACH, -P.lean, P.lean);
+    eye.offX = damp(eye.offX, targetOffX, BODY_COF, dt);
+    eye.offY = damp(eye.offY, targetOffY, BODY_COF, dt);
+    eye.group.position.set(eye.basePos.x + eye.offX, eye.basePos.y + eye.offY, eye.basePos.z);
 
     proj.copy(eye.group.position).project(camera);
     eye.sx = proj.x;
@@ -471,7 +522,7 @@ function frame(now) {
 
     // Proximidad: cerca → grande, lejos → pequeño
     const d = Math.hypot((eye.sx - pointer.x) * aspect, eye.sy - pointer.y);
-    let targetScale = map(clamp(d, 0, maxD), 0, maxD, 1.35, 0.72);
+    let targetScale = map(clamp(d, 0, maxD), 0, maxD, P.nearScale, P.farScale);
     let targetDil = map(clamp(d, 0, maxD), 0, maxD, 0.68, 0.86);
 
     // ¿Dónde está el cursor respecto a este ojo? (en pantalla, ya suavizado)
@@ -499,12 +550,22 @@ function frame(now) {
     const roll = -eye.group.rotation.z;
     const lx = gx * Math.cos(roll) - gy * Math.sin(roll);
     const ly = gx * Math.sin(roll) + gy * Math.cos(roll);
-    const yaw = map(clamp(lx, -GAZE_REACH, GAZE_REACH), -GAZE_REACH, GAZE_REACH, -MAX_YAW, MAX_YAW);
-    const pitch = map(clamp(ly, -GAZE_REACH, GAZE_REACH), -GAZE_REACH, GAZE_REACH, -MAX_PITCH, MAX_PITCH);
-    const gazeSpeed = frenzy ? 30 : 14;
+    // 1º Pupilas (en frenesí siempre miran a lo loco, sin importar la personalidad)
+    const g = frenzy ? 1 : P.gaze;
+    const yaw = map(clamp(lx, -GAZE_REACH, GAZE_REACH), -GAZE_REACH, GAZE_REACH, -MAX_YAW * g, MAX_YAW * g);
+    const pitch = map(clamp(ly, -GAZE_REACH, GAZE_REACH), -GAZE_REACH, GAZE_REACH, -MAX_PITCH * g, MAX_PITCH * g);
+    const gazeSpeed = frenzy ? 30 : PUPIL_COF;
     eye.yaw = damp(eye.yaw, yaw, gazeSpeed, dt);
     eye.pitch = damp(eye.pitch, pitch, gazeSpeed, dt);
     eye.ball.rotation.set(-eye.pitch, eye.yaw, 0);
+
+    // 2º Cabeza: el ojo completo (con párpados) gira, más lento y con su propio rango
+    const headYaw = map(clamp(gx, -GAZE_REACH, GAZE_REACH), -GAZE_REACH, GAZE_REACH, -P.head, P.head);
+    const headPitch = map(clamp(gy, -GAZE_REACH, GAZE_REACH), -GAZE_REACH, GAZE_REACH, -P.head * 0.6, P.head * 0.6);
+    eye.headYaw = damp(eye.headYaw, headYaw, HEAD_COF, dt);
+    eye.headPitch = damp(eye.headPitch, headPitch, HEAD_COF, dt);
+    eye.group.rotation.x = eye.baseRot.x - eye.headPitch;
+    eye.group.rotation.y = eye.baseRot.y + eye.headYaw;
 
     // Pupila: se dilata de cerca, se contrae con el susto
     eye.dilation = damp(eye.dilation, targetDil, 6, dt);
@@ -518,7 +579,9 @@ function frame(now) {
     }
     const blink = blinkValue(eye);
 
-    const squintTarget = isHovered ? 0.72 : frenzy ? Math.random() * 0.35 : 0;
+    // Tímido: entrecierra los ojos cuando el cursor se le acerca
+    const shySquint = map(clamp(d, 0, 0.6), 0, 0.6, P.nearSquint, 0);
+    const squintTarget = isHovered ? 0.72 : frenzy ? Math.random() * 0.35 : shySquint;
     eye.squint = damp(eye.squint, squintTarget, isHovered ? 12 : 6, dt);
 
     const opened = smooth(eye.introDelay, eye.introDelay + 0.7, clock);
