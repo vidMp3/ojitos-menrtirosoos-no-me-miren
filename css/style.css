@@ -6,7 +6,8 @@
 
 html, body {
   height: 100%;
-  background: var(--bg);
+  /* El canvas es transparente: este fondo se ve detrás de los ojos */
+  background: radial-gradient(ellipse at 50% 45%, #1a1620 0%, var(--bg) 70%);
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
@@ -52,3 +53,28 @@ html, body {
   text-align: center;
   padding: 2rem;
 }
+
+/* Texto HTML encima del canvas */
+.title {
+  position: fixed;
+  top: clamp(20px, 5vh, 48px);
+  left: clamp(20px, 5vw, 56px);
+  z-index: 2;
+  pointer-events: none;
+  color: #e8e2dc;
+  text-shadow: 0 0 18px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 1);
+}
+.title h1 {
+  font-size: clamp(28px, 6vw, 72px);
+  line-height: 0.9;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+}
+.title p {
+  margin-top: 0.8em;
+  font-size: clamp(11px, 1.2vw, 14px);
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  color: #b8343a;
+}
+body.frenzy .title h1 { color: #ff4a4a; transform: translateX(2px); }

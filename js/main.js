@@ -5,12 +5,16 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { HorrorShader } from './horror-shader.js?v=3';
+import { HorrorShader } from './horror-shader.js?v=4';
 
 // ───────────────────────── Utilidades ─────────────────────────
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
-const mapRange = (v, a1, b1, a2, b2) => a2 + (v - a1) * (b2 - a2) / (b1 - a1);
+// map(): convierte un valor de un rango a otro (la misma función de la clase)
+function map(valor, inMin, inMax, outMin, outMax) {
+  const t = (valor - inMin) / (inMax - inMin);
+  return outMin + t * (outMax - outMin);
+}
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const damp = (a, b, lambda, dt) => a + (b - a) * (1 - Math.exp(-lambda * dt));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -28,7 +32,7 @@ function mulberry32(seed) {
 const canvas = document.getElementById('scene');
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
 } catch (err) {
   document.getElementById('fallback').style.display = 'flex';
   throw err;
@@ -41,7 +45,7 @@ renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.05;
-renderer.setClearColor(0x0a0a0d, 1);
+renderer.setClearColor(0x000000, 0); // fondo transparente: el color de fondo lo pone el CSS
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x0a0a0d, 15, 29);
@@ -306,7 +310,8 @@ function layoutEyes() {
 
   for (const eye of eyes) {
     const hh = halfHeightAt(eye.z) * 1.06;
-    eye.group.position.set(eye.nx * hh * aspect, eye.ny * hh, eye.z);
+    eye.basePos = new THREE.Vector3(eye.nx * hh * aspect, eye.ny * hh, eye.z);
+    eye.group.position.copy(eye.basePos);
     eye.base = cell * 0.36 * eye.sizeRand;
   }
 }
@@ -377,11 +382,20 @@ window.addEventListener('resize', () => {
 });
 
 // ───────────────────────── Bucle de animación ─────────────────────────
-const raycaster = new THREE.Raycaster();
-const gazeTarget = new THREE.Vector3();
-const tmp = new THREE.Vector3();
 const proj = new THREE.Vector3();
-const GAZE_PLANE_Z = 9;
+
+// Tabla de map() de la mirada:
+//   distancia en pantalla del cursor al ojo  -GAZE_REACH … GAZE_REACH  →  yaw   -MAX_YAW … MAX_YAW
+//                                                                     →  pitch -MAX_PITCH … MAX_PITCH
+const GAZE_REACH = 1.2;   // a esta distancia (en unidades normalizadas) el ojo ya mira de lado del todo
+const MAX_YAW = 0.8;      // ≈ 46°: más y el iris se esconde detrás del párpado
+const MAX_PITCH = 0.5;    // ≈ 29°: vertical más corto, como un ojo real
+
+// Parallax por profundidad: dos map()
+//   z del ojo  -4.5 (lejos) … 2 (cerca)  →  rango  PAR_FAR … PAR_NEAR
+//   mouse      -1 … 1                     →  -rango … rango  (al revés: se siente como mover la cabeza)
+const Z_FAR = -4.5, Z_NEAR = 2;
+const PAR_FAR = 0.12, PAR_NEAR = 0.85;
 const BLINK_DUR = 0.18;
 
 function blinkValue(eye) {
@@ -411,18 +425,12 @@ function frame(now) {
   pointer.x = damp(pointer.x, pointerTarget.x, idle ? 2 : 16, dt);
   pointer.y = damp(pointer.y, pointerTarget.y, idle ? 2 : 16, dt);
 
-  // Paralaje de cámara + temblor en frenesí
+  // Temblor de cámara en frenesí (la cámara ya no hace el parallax: lo hace cada ojo)
   const shake = frenzy ? 0.07 : 0;
-  camera.position.x = damp(camera.position.x, pointer.x * 0.9, 3, dt) + rand(-shake, shake);
-  camera.position.y = damp(camera.position.y, pointer.y * 0.55, 3, dt) + rand(-shake, shake);
+  camera.position.x = damp(camera.position.x, 0, 6, dt) + rand(-shake, shake);
+  camera.position.y = damp(camera.position.y, 0, 6, dt) + rand(-shake, shake);
   camera.lookAt(0, 0, -1);
   camera.updateMatrixWorld();
-
-  // Punto al que miran todos: el cursor proyectado en un plano frente a los ojos
-  raycaster.setFromCamera(pointer, camera);
-  const ray = raycaster.ray;
-  const tPlane = (GAZE_PLANE_Z - ray.origin.z) / ray.direction.z;
-  gazeTarget.copy(ray.origin).addScaledVector(ray.direction, tPlane);
 
   const aspect = camera.aspect;
   const maxD = Math.hypot(0.8 * aspect, 0.8);
@@ -434,6 +442,14 @@ function frame(now) {
   let hovered = null;
   let hoveredZ = -Infinity;
   for (const eye of eyes) {
+    // Extensión 1: parallax. La profundidad decide el rango; el mouse, cuánto de ese rango se usa
+    const range = map(eye.z, Z_FAR, Z_NEAR, PAR_FAR, PAR_NEAR);
+    eye.group.position.set(
+      eye.basePos.x + map(pointer.x, -1, 1, range, -range),
+      eye.basePos.y + map(pointer.y, -1, 1, range * 0.6, -range * 0.6),
+      eye.basePos.z
+    );
+
     proj.copy(eye.group.position).project(camera);
     eye.sx = proj.x;
     eye.sy = proj.y;
@@ -449,27 +465,28 @@ function frame(now) {
   for (const eye of eyes) {
     // Micro-movimientos (sacadas) para que se sientan vivos
     if (clock > eye.nextSaccade) {
-      eye.saccade.set(rand(-0.35, 0.35), rand(-0.25, 0.25), 0);
+      eye.saccade.set(rand(-0.05, 0.05), rand(-0.035, 0.035), 0);
       eye.nextSaccade = clock + rand(0.6, 2.6);
     }
 
     // Proximidad: cerca → grande, lejos → pequeño
     const d = Math.hypot((eye.sx - pointer.x) * aspect, eye.sy - pointer.y);
-    let targetScale = mapRange(clamp(d, 0, maxD), 0, maxD, 1.35, 0.72);
-    let targetDil = mapRange(clamp(d, 0, maxD), 0, maxD, 0.68, 0.86);
+    let targetScale = map(clamp(d, 0, maxD), 0, maxD, 1.35, 0.72);
+    let targetDil = map(clamp(d, 0, maxD), 0, maxD, 0.68, 0.86);
 
-    let target;
+    // ¿Dónde está el cursor respecto a este ojo? (en pantalla, ya suavizado)
+    let gx = (pointer.x - eye.sx) * aspect + eye.saccade.x;
+    let gy = (pointer.y - eye.sy) + eye.saccade.y;
     if (frenzy) {
       if (Math.random() < 0.2) {
-        eye.frenzyTarget.set(rand(-11, 11), rand(-7, 7), GAZE_PLANE_Z);
+        eye.frenzyTarget.set(rand(-GAZE_REACH, GAZE_REACH), rand(-GAZE_REACH, GAZE_REACH), 0);
         eye.frenzyScale = rand(0.6, 1.55);
       }
       if (Math.random() < 0.16 * dt * 60 && clock - eye.blinkStart > BLINK_DUR) eye.blinkStart = clock;
-      target = eye.frenzyTarget;
+      gx = eye.frenzyTarget.x;
+      gy = eye.frenzyTarget.y;
       targetScale = eye.frenzyScale;
       targetDil = 1.0;
-    } else {
-      target = tmp.copy(gazeTarget).add(eye.saccade);
     }
 
     const isHovered = eye === hovered;
@@ -478,10 +495,12 @@ function frame(now) {
     eye.scale = damp(eye.scale, targetScale, frenzy ? 18 : 8, dt);
     eye.group.scale.setScalar(eye.base * eye.scale);
 
-    // Mirada: orientación local limitada, como el recorrido de la pupila en el original
-    const local = eye.group.worldToLocal(tmp.copy(target));
-    const yaw = clamp(Math.atan2(local.x, local.z), -0.8, 0.8);
-    const pitch = clamp(Math.atan2(local.y, Math.hypot(local.x, local.z)), -0.5, 0.5);
+    // Mirada con map(): el ojo está girado (roll), así que primero se endereza la dirección
+    const roll = -eye.group.rotation.z;
+    const lx = gx * Math.cos(roll) - gy * Math.sin(roll);
+    const ly = gx * Math.sin(roll) + gy * Math.cos(roll);
+    const yaw = map(clamp(lx, -GAZE_REACH, GAZE_REACH), -GAZE_REACH, GAZE_REACH, -MAX_YAW, MAX_YAW);
+    const pitch = map(clamp(ly, -GAZE_REACH, GAZE_REACH), -GAZE_REACH, GAZE_REACH, -MAX_PITCH, MAX_PITCH);
     const gazeSpeed = frenzy ? 30 : 14;
     eye.yaw = damp(eye.yaw, yaw, gazeSpeed, dt);
     eye.pitch = damp(eye.pitch, pitch, gazeSpeed, dt);

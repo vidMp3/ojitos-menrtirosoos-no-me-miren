@@ -63,6 +63,7 @@ export const HorrorShader = {
       col.r = texture2D(tDiffuse, uv + vec2(ca, 0.0)).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - vec2(ca, 0.0)).b;
+      float a = texture2D(tDiffuse, uv).a;               // 0 = fondo transparente (se ve el CSS)
 
       // ── Color: desaturado, negros aplastados, tinte verdoso enfermizo
       float l = dot(col, vec3(0.299, 0.587, 0.114));
@@ -93,12 +94,17 @@ export const HorrorShader = {
 
       // ── Viñeta pesada
       float v = length(c * vec2(0.85, 1.0));
-      col *= 1.0 - smoothstep(0.45, 1.3, v);              // ← AJUSTA viñeta
+      float vig = smoothstep(0.45, 1.3, v);
+      col *= 1.0 - vig;                                   // ← AJUSTA viñeta
+
+      // Fondo transparente: donde no hay ojos, solo queda la sombra de la viñeta (negro semitransparente)
+      float outA = a + (1.0 - a) * vig;
 
       // Fuera de la pantalla curva: negro
-      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) col = vec3(0.0);
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { col = vec3(0.0); outA = 1.0; }
 
-      gl_FragColor = vec4(max(col, 0.0), 1.0);
+      // El canvas usa alfa premultiplicado: el color no puede pasar al alfa
+      gl_FragColor = vec4(min(max(col, 0.0), vec3(outA)), outA);
     }
   `
 };
